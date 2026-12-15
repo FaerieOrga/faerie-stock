@@ -1,10 +1,10 @@
 {
   "files": {
-    "main.js": "/faerie-stock/static/js/main.6d9bcb60.js",
+    "main.js": "/faerie-stock/static/js/main.a4bd233a.js",
     "index.html": "/faerie-stock/index.html",
-    "main.6d9bcb60.js.map": "/faerie-stock/static/js/main.6d9bcb60.js.map"
+    "main.a4bd233a.js.map": "/faerie-stock/static/js/main.a4bd233a.js.map"
   },
   "entrypoints": [
-    "static/js/main.6d9bcb60.js"
+    "static/js/main.a4bd233a.js"
   ]
 }
