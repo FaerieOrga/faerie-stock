@@ -594,16 +594,16 @@ const EventLogisticsView = ({
       )}
 
       {/* HEADER */}
-      <div className="flex justify-between items-start border-b pb-6">
-        <div className="text-left">
+      <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-start gap-4 border-b pb-6">
+        <div className="text-left min-w-0">
           <button
             onClick={onBack}
             className="text-[10px] font-black uppercase text-indigo-600 mb-2 flex items-center gap-1 hover:translate-x-[-4px] transition-all"
           >
             <ArrowRight size={12} className="rotate-180" /> Retour
           </button>
-          <div className="flex items-center gap-4 mb-4">
-            <h1 className="text-4xl font-black uppercase italic text-slate-900 tracking-tighter">
+          <div className="flex flex-wrap items-center gap-4 mb-4">
+            <h1 className="text-3xl sm:text-4xl font-black uppercase italic text-slate-900 tracking-tighter break-words">
               {selectedEvent.name}
             </h1>
             {isEventValidated && (
@@ -612,12 +612,17 @@ const EventLogisticsView = ({
               </div>
             )}
           </div>
-          <div className="flex gap-4">
+          <div className="flex flex-wrap gap-2 sm:gap-4">
             <div className="flex items-center gap-2 px-3 py-1 bg-white border rounded-xl">
               <Calendar size={14} className="text-slate-400" />
               <span className="text-[10px] font-black uppercase text-slate-600">
-                Du {new Date(selectedEvent.start_date).toLocaleDateString()} au{' '}
-                {new Date(selectedEvent.end_date).toLocaleDateString()}
+                {selectedEvent.start_date
+                  ? `Du ${new Date(selectedEvent.start_date).toLocaleDateString('fr-FR')}`
+                  : 'Dates non définies'}
+                {selectedEvent.end_date &&
+                selectedEvent.end_date !== selectedEvent.start_date
+                  ? ` au ${new Date(selectedEvent.end_date).toLocaleDateString('fr-FR')}`
+                  : ''}
               </span>
             </div>
             <div className="flex items-center gap-2 px-3 py-1 bg-white border rounded-xl">
@@ -628,10 +633,10 @@ const EventLogisticsView = ({
             </div>
           </div>
         </div>
-        <div className="flex bg-white p-1.5 rounded-2xl border shadow-sm">
+        <div className="grid grid-cols-2 sm:flex gap-1 bg-white p-1.5 rounded-2xl border shadow-sm shrink-0">
           <button
             onClick={() => setActiveTab('visualisation')}
-            className={`px-6 py-2.5 rounded-xl font-black text-[10px] uppercase flex items-center gap-2 transition-all ${
+            className={`px-3 sm:px-6 py-2.5 rounded-xl font-black text-[10px] uppercase flex items-center justify-center gap-2 transition-all ${
               activeTab === 'visualisation'
                 ? 'bg-indigo-600 text-white shadow-lg'
                 : 'text-slate-400'
@@ -641,7 +646,7 @@ const EventLogisticsView = ({
           </button>
           <button
             onClick={() => setActiveTab('config')}
-            className={`px-6 py-2.5 rounded-xl font-black text-[10px] uppercase flex items-center gap-2 transition-all ${
+            className={`px-3 sm:px-6 py-2.5 rounded-xl font-black text-[10px] uppercase flex items-center justify-center gap-2 transition-all ${
               activeTab === 'config'
                 ? 'bg-slate-900 text-white'
                 : 'text-slate-400'
@@ -651,7 +656,7 @@ const EventLogisticsView = ({
           </button>
           <button
             onClick={() => setActiveTab('scenario')}
-            className={`px-6 py-2.5 rounded-xl font-black text-[10px] uppercase flex items-center gap-2 transition-all ${
+            className={`px-3 sm:px-6 py-2.5 rounded-xl font-black text-[10px] uppercase flex items-center justify-center gap-2 transition-all ${
               activeTab === 'scenario'
                 ? 'bg-emerald-600 text-white shadow-lg'
                 : 'text-slate-400'
@@ -661,7 +666,7 @@ const EventLogisticsView = ({
           </button>
           <button
             onClick={() => setActiveTab('responsables')}
-            className={`px-6 py-2.5 rounded-xl font-black text-[10px] uppercase flex items-center gap-2 transition-all ${
+            className={`px-3 sm:px-6 py-2.5 rounded-xl font-black text-[10px] uppercase flex items-center justify-center gap-2 transition-all ${
               activeTab === 'responsables'
                 ? 'bg-indigo-600 text-white shadow-lg'
                 : 'text-slate-400'
