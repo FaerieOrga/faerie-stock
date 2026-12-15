@@ -275,13 +275,27 @@ export default function App() {
         if (tplItems?.length > 0) {
           const { data: catalog } = await supabase
             .from('objects')
+            .select('id, name, crate');
+          // Référentiels pour lier les lieux et caisses de l'événement au stock
+          const { data: globalLocs } = await supabase
+            .from('locations')
             .select('id, name');
+          const { data: globalCrates } = await supabase
+            .from('crates')
+            .select('id, crate_number');
           for (const item of tplItems) {
-            const matchingObj = catalog.find(
+            // Fiche du même nom, de préférence celle rangée dans la caisse du kit
+            const sameName = (catalog || []).filter(
               (o) =>
                 o.name?.trim().toLowerCase() ===
                 item.object_name?.trim().toLowerCase()
             );
+            const matchingObj =
+              sameName.find(
+                (o) =>
+                  item.target_crate &&
+                  Number(o.crate) === Number(item.target_crate)
+              ) || sameName[0];
             if (!matchingObj) continue;
 
             const locationLabel = (item.location || 'VRAC')
@@ -303,6 +317,11 @@ export default function App() {
                 .insert({
                   event_id: createdEvent.id,
                   event_specific_name: locationLabel,
+                  location_id:
+                    (globalLocs || []).find(
+                      (l) =>
+                        (l.name || '').trim().toUpperCase() === locationLabel
+                    )?.id ?? null,
                 })
                 .select()
                 .single();
@@ -322,6 +341,12 @@ export default function App() {
                   event_id: createdEvent.id,
                   location_id: loc.id,
                   crate_label: crateLabel,
+                  original_crate_id: item.target_crate
+                    ? (globalCrates || []).find(
+                        (c) =>
+                          Number(c.crate_number) === Number(item.target_crate)
+                      )?.id ?? null
+                    : null,
                 })
                 .select()
                 .single();
@@ -399,6 +424,7 @@ export default function App() {
             isGuest={isGuest}
             selectedIds={selectedIds}
             onSelectAll={handleSelectAll}
+            onOpenStockRequests={() => navigateTo('stockRequests')}
             onUpdateObject={updateObject}
             onAddClick={() => setCurrentView('addObject')}
             onObjectClick={(obj) => {

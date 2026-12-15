@@ -1,10 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { X, Package, ClipboardList, Layers, ChevronDown } from 'lucide-react';
+import {
+  X,
+  Package,
+  ClipboardList,
+  Layers,
+  ChevronDown,
+  Hourglass,
+} from 'lucide-react';
 import { supabase } from '../../api/supabase';
 
 const AddEventForm = ({ onAdd, onCancel }) => {
   const [templates, setTemplates] = useState([]);
   const [dateError, setDateError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     start_date: '',
@@ -24,8 +32,9 @@ const AddEventForm = ({ onAdd, onCancel }) => {
     fetchTemplates();
   }, []);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return; // un seul envoi, même en cliquant plusieurs fois
     if (!formData.name) return alert('Le nom est obligatoire');
 
     // Validation des dates si mode logistique
@@ -46,7 +55,13 @@ const AddEventForm = ({ onAdd, onCancel }) => {
       setDateError('');
     }
 
-    onAdd(formData);
+    setSubmitting(true);
+    try {
+      await onAdd(formData);
+    } finally {
+      // Si la modale est toujours ouverte (erreur), on réactive le bouton
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -207,9 +222,17 @@ const AddEventForm = ({ onAdd, onCancel }) => {
 
           <button
             type="submit"
-            className="w-full bg-slate-900 text-white p-5 rounded-3xl font-black uppercase tracking-widest hover:bg-indigo-600 transition-all shadow-xl"
+            disabled={submitting}
+            className="w-full bg-slate-900 text-white p-5 rounded-3xl font-black uppercase tracking-widest hover:bg-indigo-600 transition-all shadow-xl flex items-center justify-center gap-3 disabled:bg-slate-300 disabled:text-slate-500 disabled:shadow-none disabled:cursor-wait"
           >
-            Créer l'Événement
+            {submitting ? (
+              <>
+                <Hourglass size={20} className="animate-spin" />
+                Création en cours…
+              </>
+            ) : (
+              "Créer l'Événement"
+            )}
           </button>
         </div>
       </form>

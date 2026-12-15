@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from "react";
 import {
   MapPin,
   Plus,
@@ -7,36 +7,47 @@ import {
   Search,
   X,
   CheckCircle2,
-  ChevronRight,
   Map,
-} from 'lucide-react';
-import { supabase } from '../../api/supabase';
+} from "lucide-react";
+import { supabase } from "../../api/supabase";
+import TagInput from "../ui/TagInput";
+import {
+  fetchPlaceCategories,
+  ensurePlaceCategories,
+  mergeCategories,
+} from "../../utils/placeCategories";
 
 const LocationsView = () => {
   const [locations, setLocations] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState([]);
 
   // États pour la création
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [newLocationName, setNewLocationName] = useState('');
+  const [newLocationName, setNewLocationName] = useState("");
+  const [newLocationCats, setNewLocationCats] = useState([]);
 
   // États pour l'édition
   const [editingId, setEditingId] = useState(null);
-  const [editName, setEditName] = useState('');
+  const [editName, setEditName] = useState("");
+  const [editCats, setEditCats] = useState([]);
+
+  const [refCategories, setRefCategories] = useState([]);
 
   const fetchLocations = async () => {
     setLoading(true);
+    fetchPlaceCategories().then(setRefCategories);
     try {
       const { data, error } = await supabase
-        .from('locations')
-        .select('*')
-        .order('name', { ascending: true });
+        .from("locations")
+        .select("*")
+        .order("name", { ascending: true });
 
       if (error) throw error;
       setLocations(data || []);
     } catch (error) {
-      console.error('Erreur lors du chargement des lieux:', error);
+      console.error("Erreur lors du chargement des lieux:", error);
     } finally {
       setLoading(false);
     }
@@ -52,16 +63,20 @@ const LocationsView = () => {
 
     try {
       const { error } = await supabase
-        .from('locations')
-        .insert([{ name: newLocationName.trim() }]);
+        .from("locations")
+        .insert([
+          { name: newLocationName.trim(), categories: newLocationCats },
+        ]);
 
       if (error) throw error;
+      await ensurePlaceCategories(newLocationCats, refCategories);
 
-      setNewLocationName('');
+      setNewLocationName("");
+      setNewLocationCats([]);
       setIsAddModalOpen(false);
       fetchLocations();
     } catch (error) {
-      alert("Erreur lors de l'ajout du lieu");
+      alert(`Erreur lors de l'ajout du lieu : ${error.message}`);
     }
   };
 
@@ -70,16 +85,17 @@ const LocationsView = () => {
 
     try {
       const { error } = await supabase
-        .from('locations')
-        .update({ name: editName.trim() })
-        .eq('id', id);
+        .from("locations")
+        .update({ name: editName.trim(), categories: editCats })
+        .eq("id", id);
 
       if (error) throw error;
+      await ensurePlaceCategories(editCats, refCategories);
 
       setEditingId(null);
       fetchLocations();
     } catch (error) {
-      alert('Erreur lors de la modification');
+      alert(`Erreur lors de la modification : ${error.message}`);
     }
   };
 
@@ -88,19 +104,29 @@ const LocationsView = () => {
       return;
 
     try {
-      const { error } = await supabase.from('locations').delete().eq('id', id);
+      const { error } = await supabase.from("locations").delete().eq("id", id);
 
       if (error) throw error;
       fetchLocations();
     } catch (error) {
       alert(
-        'Impossible de supprimer ce lieu (il est peut-être utilisé dans un événement).'
+        "Impossible de supprimer ce lieu (il est peut-être utilisé dans un événement).",
       );
     }
   };
 
-  const filteredLocations = locations.filter((loc) =>
-    loc.name.toLowerCase().includes(searchQuery.toLowerCase())
+  const catsOf = (loc) => (Array.isArray(loc.categories) ? loc.categories : []);
+
+  // Référentiel commun (partagé avec les templates) + catégories déjà posées sur les lieux
+  const allCategories = mergeCategories(
+    refCategories,
+    locations.flatMap((l) => catsOf(l)),
+  );
+
+  const filteredLocations = locations.filter(
+    (loc) =>
+      loc.name.toLowerCase().includes(searchQuery.toLowerCase()) &&
+      categoryFilter.every((c) => catsOf(loc).includes(c)),
   );
 
   return (
@@ -141,8 +167,41 @@ const LocationsView = () => {
         />
       </div>
 
+      {allCategories.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {allCategories.map((c) => {
+            const on = categoryFilter.includes(c);
+            return (
+              <button
+                key={c}
+                onClick={() =>
+                  setCategoryFilter((prev) =>
+                    on ? prev.filter((x) => x !== c) : [...prev, c],
+                  )
+                }
+                className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase transition-all ${
+                  on
+                    ? "bg-indigo-600 text-white"
+                    : "bg-white text-slate-400 border border-slate-200"
+                }`}
+              >
+                {c}
+              </button>
+            );
+          })}
+          {categoryFilter.length > 0 && (
+            <button
+              onClick={() => setCategoryFilter([])}
+              className="px-3 py-1.5 text-[10px] font-black uppercase text-slate-400 underline"
+            >
+              Tout afficher
+            </button>
+          )}
+        </div>
+      )}
+
       {/* LOCATIONS GRID */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
         {loading ? (
           <div className="col-span-full py-20 text-center font-black text-slate-300 uppercase italic">
             Chargement...
@@ -151,67 +210,85 @@ const LocationsView = () => {
           filteredLocations.map((loc) => (
             <div
               key={loc.id}
-              className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm hover:shadow-xl hover:border-indigo-100 transition-all group"
+              className="bg-white px-4 py-3 rounded-2xl border border-slate-100 shadow-sm hover:border-indigo-100 transition-all flex items-center gap-3 min-h-[56px]"
             >
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <div className="p-2 bg-indigo-50 text-indigo-600 rounded-xl w-fit mb-4">
-                    <MapPin size={20} />
-                  </div>
-
-                  {editingId === loc.id ? (
-                    <div className="space-y-3">
-                      <input
-                        autoFocus
-                        className="w-full bg-slate-50 border-2 border-indigo-200 rounded-xl px-3 py-2 font-bold outline-none"
-                        value={editName}
-                        onChange={(e) => setEditName(e.target.value)}
-                      />
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => handleUpdateLocation(loc.id)}
-                          className="flex-1 bg-emerald-500 text-white p-2 rounded-lg font-black uppercase text-[10px]"
-                        >
-                          Enregistrer
-                        </button>
-                        <button
-                          onClick={() => setEditingId(null)}
-                          className="bg-slate-100 text-slate-400 p-2 rounded-lg"
-                        >
-                          <X size={16} />
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <h3 className="font-black text-xl text-slate-800 uppercase italic leading-tight mb-2 group-hover:text-indigo-600 transition-colors">
-                        {loc.name}
-                      </h3>
-                      <div className="flex items-center gap-4 mt-6 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button
-                          onClick={() => {
-                            setEditingId(loc.id);
-                            setEditName(loc.name);
-                          }}
-                          className="flex items-center gap-1.5 text-[10px] font-black uppercase text-slate-400 hover:text-indigo-600"
-                        >
-                          <Edit2 size={12} /> Modifier
-                        </button>
-                        <button
-                          onClick={() => handleDeleteLocation(loc.id, loc.name)}
-                          className="flex items-center gap-1.5 text-[10px] font-black uppercase text-slate-400 hover:text-rose-600"
-                        >
-                          <Trash2 size={12} /> Supprimer
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
-                <ChevronRight
-                  size={20}
-                  className="text-slate-200 group-hover:text-indigo-200 mt-1"
-                />
+              <div className="p-2 bg-indigo-50 text-indigo-600 rounded-xl shrink-0">
+                <MapPin size={16} />
               </div>
+
+              {editingId === loc.id ? (
+                <div className="flex-1 min-w-0 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <input
+                      autoFocus
+                      className="flex-1 min-w-0 bg-slate-50 border-2 border-indigo-200 rounded-xl px-3 py-1.5 font-bold text-sm outline-none"
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleUpdateLocation(loc.id);
+                        if (e.key === "Escape") setEditingId(null);
+                      }}
+                    />
+                    <button
+                      onClick={() => handleUpdateLocation(loc.id)}
+                      className="shrink-0 p-2 bg-emerald-500 text-white rounded-lg"
+                      title="Enregistrer"
+                    >
+                      <CheckCircle2 size={16} />
+                    </button>
+                    <button
+                      onClick={() => setEditingId(null)}
+                      className="shrink-0 p-2 bg-slate-100 text-slate-400 rounded-lg"
+                      title="Annuler"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                  <TagInput
+                    value={editCats}
+                    onChange={setEditCats}
+                    suggestions={allCategories}
+                  />
+                </div>
+              ) : (
+                <>
+                  <div className="flex-1 min-w-0">
+                    <h3 className="font-black text-sm text-slate-800 uppercase truncate">
+                      {loc.name}
+                    </h3>
+                    {catsOf(loc).length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {catsOf(loc).map((c) => (
+                          <span
+                            key={c}
+                            className="px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-500 text-[9px] font-black uppercase"
+                          >
+                            {c}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => {
+                      setEditingId(loc.id);
+                      setEditName(loc.name);
+                      setEditCats(catsOf(loc));
+                    }}
+                    className="shrink-0 p-2 text-slate-300 hover:text-indigo-600 rounded-lg"
+                    title="Modifier"
+                  >
+                    <Edit2 size={16} />
+                  </button>
+                  <button
+                    onClick={() => handleDeleteLocation(loc.id, loc.name)}
+                    className="shrink-0 p-2 text-slate-300 hover:text-rose-600 rounded-lg"
+                    title="Supprimer"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </>
+              )}
             </div>
           ))
         ) : (
@@ -251,6 +328,19 @@ const LocationsView = () => {
                   value={newLocationName}
                   onChange={(e) => setNewLocationName(e.target.value)}
                 />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-black uppercase text-slate-400 mb-2 ml-2">
+                  Catégories
+                </label>
+                <div className="bg-slate-50 rounded-2xl px-3 py-3">
+                  <TagInput
+                    value={newLocationCats}
+                    onChange={setNewLocationCats}
+                    suggestions={allCategories}
+                  />
+                </div>
               </div>
 
               <button

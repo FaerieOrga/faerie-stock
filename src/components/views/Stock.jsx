@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Search,
   Package,
@@ -14,10 +14,14 @@ import {
   QrCode,
   AlertTriangle,
   ShoppingCart,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import DisplayImage from '../ui/DisplayImage';
 import { cleanArray, isRentalOverdue } from '../../utils/formatters';
 import { getRentedQuantity, rentedLabel } from '../../utils/availability';
+import { supabase } from '../../api/supabase';
+import { sameObjectKey } from '../ui/MergeDuplicatesModal';
 
 const StockHome = ({
   objects,
@@ -34,12 +38,53 @@ const StockHome = ({
   onSelectAll,
   onBulkDelete,
   setShowTransferModal,
+  onOpenStockRequests,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterCrate, setFilterCrate] = useState('');
   const [filterCategories, setFilterCategories] = useState([]);
+  const [showCategories, setShowCategories] = useState(false);
   const [sortOrder, setSortOrder] = useState('alpha-asc');
   const [activePicker, setActivePicker] = useState(null);
+  // Filtre posé par un clic sur un KPI :
+  // null | 'repair' | 'out' | 'nophoto' | 'nocat' | 'dupes'
+  const [kpiFilter, setKpiFilter] = useState(null);
+  const [pendingPurchases, setPendingPurchases] = useState(null);
+  // Demandes d'achat en cours (membres uniquement)
+  useEffect(() => {
+    if (isGuest) return;
+    supabase
+      .from('stock_requests')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'en_cours')
+      .then(({ count, error }) => setPendingPurchases(error ? null : count || 0));
+  }, [isGuest, objects]);
+
+  const hasNoPhoto = (obj) => !obj.photo || String(obj.photo).startsWith('icon:');
+  const hasNoCategory = (obj) => {
+    const cats = cleanArray(obj.category).filter(Boolean);
+    return cats.length === 0 || cats.every((c) => c === 'Autre');
+  };
+  // Fiches qui ont au moins un doublon (même nom, même état)
+  const duplicateIds = useMemo(() => {
+    const groups = new Map();
+    objects.forEach((o) => {
+      const k = sameObjectKey(o);
+      groups.set(k, [...(groups.get(k) || []), o.id]);
+    });
+    const ids = new Set();
+    groups.forEach((list) => list.length > 1 && list.forEach((id) => ids.add(id)));
+    return ids;
+  }, [objects]);
+
+  const REPAIR_STATES = ['À réparer', 'HS'];
+  const needsRepair = (obj) => REPAIR_STATES.includes(obj.state);
+  // Unités actuellement sorties en location (départ approuvé ou en cours)
+  const outQty = (obj) =>
+    Math.min(
+      getRentedQuantity(obj.id, rentals, ['approved', 'ongoing']),
+      Number(obj.quantity) || 1
+    );
   const currentUrl = window.location.origin;
 
   // --- LOGIQUE DE FILTRAGE ET TRI ---
@@ -61,13 +106,28 @@ const StockHome = ({
           (obj.name || '').toLowerCase().includes(search) ||
           (obj.crate || '').toString().includes(search) ||
           categoryMatch;
+        // Caisse 0 = vrac (objets sans caisse, crate à 0 ou vide)
         const matchCrate =
-          filterCrate === '' || (obj.crate || '').toString() === filterCrate;
+          filterCrate.trim() === '' ||
+          (Number(obj.crate) || 0) === (parseInt(filterCrate, 10) || 0);
         const matchCategory =
           filterCategories.length === 0 || filterCategories.every((c) => objCats.includes(c));
-        return matchSearch && matchCrate && matchCategory;
+        const matchKpi =
+          !kpiFilter ||
+          (kpiFilter === 'repair' && needsRepair(obj)) ||
+          (kpiFilter === 'out' && outQty(obj) > 0) ||
+          (kpiFilter === 'nophoto' && hasNoPhoto(obj)) ||
+          (kpiFilter === 'nocat' && hasNoCategory(obj)) ||
+          (kpiFilter === 'dupes' && duplicateIds.has(obj.id));
+        return matchSearch && matchCrate && matchCategory && matchKpi;
       })
       .sort((a, b) => {
+        // Doublons : côte à côte pour les repérer
+        if (kpiFilter === 'dupes')
+          return (
+            sameObjectKey(a).localeCompare(sameObjectKey(b)) ||
+            (Number(a.crate) || 0) - (Number(b.crate) || 0)
+          );
         if (sortOrder === 'alpha-asc')
           return (a.name || '').localeCompare(b.name || '');
         if (sortOrder === 'alpha-desc')
@@ -75,7 +135,12 @@ const StockHome = ({
         if (sortOrder === 'crate') return (a.crate || 0) - (b.crate || 0);
         return 0;
       });
-  }, [objects, searchTerm, filterCrate, filterCategories, sortOrder]);
+    // eslint-disable-next-line
+  }, [objects, searchTerm, filterCrate, filterCategories, sortOrder, kpiFilter, rentals, duplicateIds]);
+
+  const repairCount = objects.filter(needsRepair).length;
+  const outCount = objects.reduce((acc, o) => acc + outQty(o), 0);
+  const toggleKpi = (k) => setKpiFilter((cur) => (cur === k ? null : k));
 
   const overdueCount = rentals.filter((r) =>
     isRentalOverdue(r.return_date || r.returnDate)
@@ -115,84 +180,183 @@ const StockHome = ({
           />
         </div>
 
-        {/* FILTRE CATÉGORIES */}
-        {availableCategories.length > 0 && (
-          <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            <button
-              onClick={() => setFilterCategories([])}
-              className={`shrink-0 px-3 py-1 rounded-full text-[9px] font-black uppercase transition-all ${
-                filterCategories.length === 0
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
-              }`}
-            >
-              Tous
-            </button>
-            {availableCategories.map((cat) => (
-              <button
-                key={cat}
-                onClick={() => setFilterCategories((prev) =>
-                  prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
+        {/* CATÉGORIES (menu rétractable) + SÉLECTION + TRI sur une même ligne */}
+        <div>
+          <div className="flex items-center gap-2 flex-wrap px-1">
+            {availableCategories.length > 0 && (
+              <>
+                <button
+                  onClick={() => setShowCategories((v) => !v)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-black uppercase hover:bg-slate-200"
+                >
+                  Catégories
+                  {filterCategories.length > 0 && (
+                    <span className="px-1.5 rounded-full bg-blue-600 text-white text-[9px]">
+                      {filterCategories.length}
+                    </span>
+                  )}
+                  {showCategories ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                </button>
+                {!showCategories &&
+                  filterCategories.map((cat) => (
+                    <button
+                      key={cat}
+                      onClick={() =>
+                        setFilterCategories((prev) => prev.filter((c) => c !== cat))
+                      }
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-600 text-white text-[9px] font-black uppercase"
+                      title="Retirer ce filtre"
+                    >
+                      {cat} <X size={10} />
+                    </button>
+                  ))}
+                {filterCategories.length > 0 && (
+                  <button
+                    onClick={() => setFilterCategories([])}
+                    className="text-[9px] font-black uppercase text-slate-400 underline"
+                  >
+                    Effacer
+                  </button>
                 )}
-                className={`shrink-0 px-3 py-1 rounded-full text-[9px] font-black uppercase transition-all ${
-                  filterCategories.includes(cat)
+              </>
+            )}
+            <div className="ml-auto flex items-center gap-3">
+              {isAdmin && (
+                <button
+                  onClick={() => onSelectAll(filteredObjects)}
+                  className="text-[10px] md:text-xs font-black uppercase text-blue-600 tracking-tight"
+                >
+                  {selectedIds.length === filteredObjects.length &&
+                  selectedIds.length > 0
+                    ? 'Tout décocher'
+                    : 'Tout sélectionner'}
+                </button>
+              )}
+              <select
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value)}
+                className="text-[10px] md:text-xs bg-transparent border-none font-black uppercase text-slate-400 focus:ring-0 cursor-pointer"
+              >
+                <option value="alpha-asc">Nom A-Z</option>
+                <option value="alpha-desc">Nom Z-A</option>
+                <option value="crate">Par Caisse</option>
+              </select>
+            </div>
+          </div>
+          {showCategories && availableCategories.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 mt-2 px-1">
+              <button
+                onClick={() => setFilterCategories([])}
+                className={`px-3 py-1 rounded-full text-[9px] font-black uppercase transition-all ${
+                  filterCategories.length === 0
                     ? 'bg-blue-600 text-white shadow-sm'
                     : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
                 }`}
               >
-                {cat}{filterCategories.includes(cat) && <span className="ml-1 opacity-70">✓</span>}
+                Tous
               </button>
-            ))}
-          </div>
-        )}
-
-        <div className="flex items-center justify-between px-1">
-          {isAdmin && (
-            <button
-              onClick={() => onSelectAll(filteredObjects)}
-              className="text-[10px] md:text-xs font-black uppercase text-blue-600 tracking-tight"
-            >
-              {selectedIds.length === filteredObjects.length &&
-              selectedIds.length > 0
-                ? 'Tout décocher'
-                : 'Tout sélectionner'}
-            </button>
+              {availableCategories.map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() =>
+                    setFilterCategories((prev) =>
+                      prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
+                    )
+                  }
+                  className={`px-3 py-1 rounded-full text-[9px] font-black uppercase transition-all ${
+                    filterCategories.includes(cat)
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                  }`}
+                >
+                  {cat}
+                  {filterCategories.includes(cat) && <span className="ml-1 opacity-70">✓</span>}
+                </button>
+              ))}
+            </div>
           )}
-          <select
-            value={sortOrder}
-            onChange={(e) => setSortOrder(e.target.value)}
-            className="text-[10px] md:text-xs bg-transparent border-none font-black uppercase text-slate-400 focus:ring-0 cursor-pointer"
-          >
-            <option value="alpha-asc">Nom A-Z</option>
-            <option value="alpha-desc">Nom Z-A</option>
-            <option value="crate">Par Caisse</option>
-          </select>
         </div>
       </div>
 
-      {/* 2. STATS RAPIDES (FONCTIONNALITÉ RESTAURÉE) */}
-      <div className="p-4 grid grid-cols-4 gap-2 md:gap-3 no-print max-w-2xl mx-auto">
-        <StatCard label="Objets" value={objects.length} color="text-blue-600" />
+      {/* 2. INDICATEURS : une seule ligne */}
+      <div
+        className={`p-4 grid gap-1.5 md:gap-2 no-print mx-auto ${
+          isGuest ? 'grid-cols-4 max-w-2xl' : 'grid-cols-8 max-w-5xl'
+        }`}
+      >
+        <StatCard label="Unités" value={objects.length} color="text-blue-600" />
         <StatCard
           label="Caisses"
           value={[...new Set(objects.map((o) => o.crate))].length}
           color="text-green-600"
         />
         <StatCard
-          label="Lieux"
-          value={
-            [...new Set(cratesInfo.map((c) => c.location))].filter(Boolean)
-              .length
-          }
+          label="À réparer"
+          value={repairCount}
           color="text-orange-600"
+          onClick={() => toggleKpi('repair')}
+          active={kpiFilter === 'repair'}
         />
         <StatCard
-          label="Locs"
-          value={rentals.length}
+          label="Sortis"
+          value={outCount}
           color="text-purple-600"
           badge={overdueCount}
+          onClick={() => toggleKpi('out')}
+          active={kpiFilter === 'out'}
         />
+        {!isGuest && (
+          <>
+            <StatCard
+              label="Sans photo"
+              value={objects.filter(hasNoPhoto).length}
+              color="text-slate-600"
+              onClick={() => toggleKpi('nophoto')}
+              active={kpiFilter === 'nophoto'}
+            />
+            <StatCard
+              label="Sans catég."
+              value={objects.filter(hasNoCategory).length}
+              color="text-slate-600"
+              onClick={() => toggleKpi('nocat')}
+              active={kpiFilter === 'nocat'}
+            />
+            <StatCard
+              label="Doublons"
+              value={duplicateIds.size}
+              color="text-amber-600"
+              onClick={() => toggleKpi('dupes')}
+              active={kpiFilter === 'dupes'}
+            />
+            <StatCard
+              label="Achats"
+              value={pendingPurchases ?? '–'}
+              color="text-teal-600"
+              onClick={onOpenStockRequests}
+            />
+          </>
+        )}
       </div>
+      {kpiFilter && (
+        <div className="px-4 mb-2 flex justify-center no-print">
+          <button
+            onClick={() => setKpiFilter(null)}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900 text-white text-[10px] font-black uppercase"
+          >
+            Filtre :{' '}
+            {
+              {
+                repair: 'À réparer',
+                out: 'Sortis',
+                nophoto: 'Sans photo',
+                nocat: 'Sans catégorie',
+                dupes: 'Doublons',
+              }[kpiFilter]
+            }
+            <X size={12} />
+          </button>
+        </div>
+      )}
 
       {/* 3. LISTE DES OBJETS */}
       <div className="px-3 md:px-4 space-y-3 text-left">
@@ -505,10 +669,16 @@ const CratePicker = ({ current, onSelect }) => {
   );
 };
 
-const StatCard = ({ label, value, color, badge }) => (
-  <div className="bg-white rounded-xl md:rounded-2xl shadow-sm p-2 md:p-3 text-center border border-slate-50 relative">
+const StatCard = ({ label, value, color, badge, onClick, active }) => (
+  <div
+    onClick={onClick}
+    role={onClick ? 'button' : undefined}
+    className={`bg-white rounded-xl md:rounded-2xl shadow-sm px-1 py-2 md:p-3 text-center border relative transition-all min-w-0 ${
+      onClick ? 'cursor-pointer hover:border-slate-300 active:scale-95' : ''
+    } ${active ? 'border-slate-900 ring-2 ring-slate-900' : 'border-slate-50'}`}
+  >
     <div className={`text-sm md:text-xl font-black ${color}`}>{value}</div>
-    <div className="text-[7px] md:text-[10px] font-bold text-slate-400 uppercase tracking-tighter leading-none mt-1">
+    <div className="text-[6px] sm:text-[7px] md:text-[10px] font-bold text-slate-400 uppercase tracking-tighter leading-none mt-1 truncate">
       {label}
     </div>
     {badge > 0 && (
