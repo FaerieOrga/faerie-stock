@@ -49,8 +49,8 @@ const AddObjectForm = ({
   const handleSubmit = (e) => {
     e.preventDefault();
     const crateValue = parseInt(newObject.crate) || 0;
-    // « Autre » n'est gardée que si aucune autre catégorie n'est choisie
-    const chosen = (newObject.category || []).filter((c) => c && c !== 'Autre');
+    // On enregistre exactement les catégories cochées (« Autre » si aucune)
+    const chosen = (newObject.category || []).filter(Boolean);
     const objectToSend = {
       ...newObject,
       category: chosen.length > 0 ? chosen : ['Autre'],
