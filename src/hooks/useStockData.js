@@ -276,9 +276,12 @@ export function useStockData(isAuthenticated) {
       const payload = {
         ...newObject,
         crate: parseInt(newObject.crate) || 0,
+        // Même format que la modification : toutes les catégories choisies
         category: Array.isArray(newObject.category)
-          ? newObject.category[0]
-          : newObject.category,
+          ? newObject.category
+          : newObject.category
+          ? [newObject.category]
+          : ['Autre'],
       };
 
       const { error } = await supabase.from('objects').insert([payload]);

@@ -49,8 +49,11 @@ const AddObjectForm = ({
   const handleSubmit = (e) => {
     e.preventDefault();
     const crateValue = parseInt(newObject.crate) || 0;
+    // « Autre » n'est gardée que si aucune autre catégorie n'est choisie
+    const chosen = (newObject.category || []).filter((c) => c && c !== 'Autre');
     const objectToSend = {
       ...newObject,
+      category: chosen.length > 0 ? chosen : ['Autre'],
       crate: crateValue,
       quantity: parseInt(newObject.quantity) || 1,
       // N'envoyer warehouse_id que si l'objet est en vrac et qu'un entrepôt est sélectionné

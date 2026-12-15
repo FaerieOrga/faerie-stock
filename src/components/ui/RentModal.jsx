@@ -35,7 +35,7 @@ const RentModal = ({ object, rentals = [], onClose, onConfirm, loading }) => {
           .filter((item) => item.events) // Sécurité si un event est supprimé
           .map((item) => ({
             start: new Date(item.events.start_date),
-            end: new Date(item.events.end_date),
+            end: new Date(item.events.end_date || item.events.start_date),
             label: item.events.name,
             type: 'Événement',
           }));

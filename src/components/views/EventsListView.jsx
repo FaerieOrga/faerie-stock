@@ -182,8 +182,9 @@ const EventsListView = ({
         .update({
           name: data.name,
           start_date:
-            data.display_mode === 'logistics' ? data.start_date : null,
-          end_date: data.display_mode === 'logistics' ? data.end_date : null,
+            data.display_mode === 'logistics' ? data.start_date || null : null,
+          end_date:
+            data.display_mode === 'logistics' ? data.end_date || null : null,
           display_mode: data.display_mode,
         })
         .eq('id', data.id);
@@ -303,11 +304,11 @@ const EventsListView = ({
                   <div className="flex items-center gap-1.5 text-slate-400 text-[10px] font-black uppercase tracking-widest">
                     <Calendar size={12} />
                     {ev.start_date
-                      ? `${new Date(
-                          ev.start_date
-                        ).toLocaleDateString()} > ${new Date(
-                          ev.end_date
-                        ).toLocaleDateString()}`
+                      ? `${new Date(ev.start_date).toLocaleDateString('fr-FR')}${
+                          ev.end_date && ev.end_date !== ev.start_date
+                            ? ` > ${new Date(ev.end_date).toLocaleDateString('fr-FR')}`
+                            : ''
+                        }`
                       : 'Pas de dates'}
                   </div>
                 ) : (
